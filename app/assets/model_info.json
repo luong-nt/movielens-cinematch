@@ -1,0 +1,12 @@
+{
+    "best_rank": 20,
+    "best_regParam": 0.05,
+    "best_maxIter": 15,
+    "final_rmse": 0.7834,
+    "final_mse": 0.6137,
+    "final_mae": 0.6002,
+    "baseline_rmse": 1.0607,
+    "rmse_improvement_pct": 26.14,
+    "train_rows": 26518353,
+    "test_rows": 6630534
+}
