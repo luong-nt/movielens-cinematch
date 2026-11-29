@@ -1,0 +1,86 @@
+﻿with tab_search:
+    col_s1, col_s2 = st.columns([3, 2])
+ 
+    with col_s1:
+        st.markdown('<div class="section-label">Search by Title</div>', unsafe_allow_html=True)
+        search_query = st.text_input(
+            label="Search",
+            placeholder="e.g. Toy Story, Inception, The Dark Knight...",
+            label_visibility="collapsed",
+        )
+ 
+    with col_s2:
+        st.markdown('<div class="section-label">Filter by Genre</div>', unsafe_allow_html=True)
+        browse_genre = st.selectbox(
+            label="Browse genre",
+            options=["All genres"] + all_genres,
+            label_visibility="collapsed",
+        )
+ 
+    st.markdown("<br>", unsafe_allow_html=True)
+ 
+    # Build filtered movie list
+    filtered_movies = []
+    for mid, meta in movie_metadata.items():
+        title  = (meta.get("title_clean") or "").lower()
+        genres = meta.get("genres") or ""
+        votes  = meta.get("vote_count") or 0
+ 
+        if search_query and search_query.lower() not in title:
+            continue
+        if browse_genre != "All genres" and browse_genre not in genres:
+            continue
+        if votes < 1:
+            continue
+ 
+        filtered_movies.append((mid, meta))
+ 
+    filtered_movies.sort(
+        key=lambda x: (x[1].get("avg_rating") or 0) * min(x[1].get("vote_count", 0) / 100, 1),
+        reverse=True
+    )
+ 
+    total_found = len(filtered_movies)
+ 
+    if search_query or browse_genre != "All genres":
+        search_label = f"matching <strong>&ldquo;{search_query}&rdquo;</strong>" if search_query else ""
+        genre_label  = f"in <strong>{browse_genre}</strong>" if browse_genre != "All genres" else ""
+        st.markdown(f"""
+        <div class="info-box">
+            Found <strong>{total_found:,}</strong> movies {search_label} {genre_label}
+        </div>
+        """, unsafe_allow_html=True)
+        st.markdown("<br>", unsafe_allow_html=True)
+ 
+        display_movies = filtered_movies[:20]
+        cols_per_row = 5
+        for row_start in range(0, len(display_movies), cols_per_row):
+            row_movies = display_movies[row_start : row_start + cols_per_row]
+            cols = st.columns(cols_per_row)
+            for col, (mid, meta) in zip(cols, row_movies):
+                with col:
+                    render_movie_card(meta, show_pred=False)
+            st.markdown("<br>", unsafe_allow_html=True)
+ 
+        if total_found > 20:
+            st.markdown(f"""
+            <div style="text-align:center; opacity:0.5; font-size:0.85rem; padding:1rem 0;">
+                Showing top 20 of {total_found:,} results. Refine your search to see more.
+            </div>
+            """, unsafe_allow_html=True)
+    else:
+        st.markdown('<div class="section-label">Top Rated Movies</div>', unsafe_allow_html=True)
+        top_movies = sorted(
+            [(mid, meta) for mid, meta in movie_metadata.items() if (meta.get("vote_count") or 0) >= 500],
+            key=lambda x: x[1].get("avg_rating") or 0,
+            reverse=True
+        )[:10]
+ 
+        cols_per_row = 5
+        for row_start in range(0, len(top_movies), cols_per_row):
+            row_movies = top_movies[row_start : row_start + cols_per_row]
+            cols = st.columns(cols_per_row)
+            for col, (mid, meta) in zip(cols, row_movies):
+                with col:
+                    render_movie_card(meta, show_pred=False)
+            st.markdown("<br>", unsafe_allow_html=True)

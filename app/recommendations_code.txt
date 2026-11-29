@@ -1,0 +1,80 @@
+﻿with tab_recs:
+    col_input, col_filter = st.columns([2, 3])
+ 
+    with col_input:
+        st.markdown('<div class="section-label">Your User ID</div>', unsafe_allow_html=True)
+        with st.form("rec_form"):
+            user_id_input = st.text_input(
+                label="User ID",
+                value="1",
+                placeholder="e.g. 1, 512, 25000",
+                label_visibility="collapsed",
+            )
+            submitted = st.form_submit_button("Get Recommendations", use_container_width=True)
+ 
+    with col_filter:
+        st.markdown('<div class="section-label">Filter by Genre</div>', unsafe_allow_html=True)
+        selected_genres = st.multiselect(
+            label="Genre filter",
+            options=all_genres,
+            default=[],
+            placeholder="All genres",
+            label_visibility="collapsed",
+        )
+ 
+    st.markdown("<br>", unsafe_allow_html=True)
+ 
+    if submitted:
+        uid = str(user_id_input).strip()
+        if uid not in all_recs:
+            st.markdown(f"""
+            <div class="warn-box">
+                User ID <strong>{uid}</strong> is not in the precomputed set (1 â€“ {len(all_recs):,}).
+                Try a different ID.
+            </div>
+            """, unsafe_allow_html=True)
+        else:
+            recs = all_recs[uid]
+ 
+            # Apply genre filter
+            if selected_genres:
+                recs = [
+                    r for r in recs
+                    if any(g in (r.get("genres") or "") for g in selected_genres)
+                ]
+ 
+            if not recs:
+                st.markdown("""
+                <div class="info-box">
+                    No recommendations match the selected genre(s).
+                    Try removing some filters.
+                </div>
+                """, unsafe_allow_html=True)
+            else:
+                st.markdown(f"""
+                <div class="info-box">
+                    Top <strong>{len(recs)}</strong> picks for User <strong>{uid}</strong>
+                    {f" Â· filtered by <strong>{', '.join(selected_genres)}</strong>" if selected_genres else ""}
+                </div>
+                """, unsafe_allow_html=True)
+                st.markdown("<br>", unsafe_allow_html=True)
+ 
+                cols_per_row = 5
+                for row_start in range(0, len(recs), cols_per_row):
+                    row_movies = recs[row_start : row_start + cols_per_row]
+                    cols = st.columns(cols_per_row)
+                    for col, movie in zip(cols, row_movies):
+                        with col:
+                            render_movie_card(movie, show_pred=True)
+                    st.markdown("<br>", unsafe_allow_html=True)
+    else:
+        st.markdown("""
+        <div class="info-box" style="text-align:center; padding: 2rem;">
+            Enter a User ID above and click <strong>Get Recommendations</strong> to get started.
+        </div>
+        """, unsafe_allow_html=True)
+ 
+ 
+# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+# TAB 2 â€” BROWSE / SEARCH
+# â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
