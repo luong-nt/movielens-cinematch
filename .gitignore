@@ -41,3 +41,4 @@ metastore_db/
 # ── Plots output ──────────────────────────────────────────────────────────────
 notebooks/eda_plots/
 notebooks/model_evaluation.png
+notebooks/hadoop/

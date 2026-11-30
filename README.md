@@ -1,70 +1,82 @@
-﻿# CineMatch — Movie Recommendation System (Apache Spark, Delta Lake & ALS)
+﻿# 🎬 CineMatch — MovieLens 20M Recommender System
 
-Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu **MovieLens 20M**, xây dựng theo kiến trúc **Data Lakehouse (Medallion: Bronze – Silver – Gold)** kết hợp **Apache Spark MLlib (Alternating Least Squares)** và ứng dụng web tương tác **Streamlit**.
+[![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
+[![Apache Spark](https://img.shields.io/badge/Apache%20Spark-PySpark%20%7C%20MLlib-E25A1C?style=flat&logo=apachespark&logoColor=white)](https://spark.apache.org/)
+[![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Medallion%20Architecture-00ADD8?style=flat)](https://delta.io/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-Interactive%20App-FF4B4B?style=flat&logo=streamlit&logoColor=white)](https://streamlit.io/)
+
+Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu **MovieLens 20M** (~20 triệu lượt đánh giá), xây dựng theo kiến trúc **Data Lakehouse (Medallion: Bronze – Silver – Gold)** kết hợp thuật toán **Alternating Least Squares (ALS)** của Apache Spark MLlib và giao diện web tương tác **Streamlit**.
 
 ---
 
-## 1. Tổng quan & Quy mô dữ liệu (MovieLens 20M)
+## 📌 1. Tổng quan & Quy mô dữ liệu (MovieLens 20M)
 
 * **Nguồn dữ liệu:** GroupLens Research (University of Minnesota) — bộ dữ liệu `ml-20m`.
-* **Quy mô dữ liệu thô (Raw / Bronze / Silver):**
+* **Dữ liệu nguyên bản (Raw / Bronze / Silver):**
   * **20.000.263** lượt đánh giá (`ratings.csv`, thang điểm `0.5` – `5.0` sao)
   * **138.493** người dùng duy nhất (mỗi người dùng có tối thiểu 20 lượt đánh giá)
-  * **27.278** bộ phim trong danh mục (`movies.csv`), trong đó **26.744** phim có phát sinh lượt đánh giá và **534** phim chỉ có dữ liệu gắn thẻ
+  * **27.278** bộ phim trong danh mục (`movies.csv`), gồm **26.744** phim có phát sinh lượt đánh giá và **534** phim chỉ có dữ liệu gắn thẻ
   * **465.564** lượt gắn thẻ từ khóa (`tags.csv`) từ **7.801** người dùng trên **19.545** bộ phim
   * **Độ thưa ma trận thô (Sparsity):** `99,46%` (mật độ lấp đầy `0,54%`)
-* **Quy mô sau lọc nhiễu đuôi dài tại tầng Gold (`min_user_ratings = 15`, `min_movie_ratings = 10`):**
+* **Dữ liệu huấn luyện tầng Gold (sau lọc nhiễu đuôi dài `user >= 15`, `movie >= 10`):**
   * **19.964.833** lượt đánh giá (giữ lại `99,82%` dữ liệu gốc)
   * **138.493** người dùng duy nhất (`100%`)
   * **15.451** bộ phim tiêu biểu (loại bỏ `11.293` phim ít tương tác, nâng mật độ ma trận gấp **1,73 lần** lên `0,93%`, giảm độ thưa còn `99,07%`)
-* **Phân chia tập thực nghiệm (`80% / 20%`, `seed = 42`):**
+* **Phân chia thực nghiệm (`80% / 20%`, `seed = 42`):**
   * **Tập huấn luyện (Train):** `15.972.885` bản ghi
   * **Tập kiểm thử (Test):** `3.991.948` bản ghi
 
 ---
 
-## 2. Kiến trúc hệ thống (4 tầng chức năng)
+## 🏗️ 2. Kiến trúc hệ thống (4 tầng Medallion & Serving)
 
-    [Raw CSV (MovieLens 20M)]
-              │
-              ▼  (Explicit StructType Schema + Audit Metadata)
-    ┌─────────────────────────┐
-    │  1. BRONZE LAYER        │  Lưu nguyên trạng 6 bảng Delta (+ ingest_time, source_file, batch_id)
-    └─────────┬───────────────┘
-              │  (Type Casting, Deduplication Window, Regex Title/Year, Genres Array)
-              ▼
-    ┌─────────────────────────┐
-    │  2. SILVER LAYER        │  ratings_clean, movies_clean (27.278 phim), links_clean
-    └─────────┬───────────────┘
-              │  (Long-tail Filter: user >= 15, movie >= 10 + Behavioral Features)
-              ▼
-    ┌─────────────────────────┐
-    │  3. GOLD LAYER          │  gold_train_features_ml (19.964.833 ratings, 15.451 movies)
-    └─────────┬───────────────┘
-              │  (80/20 Split → 3-Fold Cross-Validation Grid Search → Spark MLlib ALS)
-              ▼
-    ┌─────────────────────────┐
-    │  4. SERVING & WEB APP   │  app/model/ + app/assets/*.json → Streamlit UI (app/app.py)
-    └─────────────────────────┘
+    ┌─────────────────────────────────────────────────────────────────────────┐
+    │                        RAW DATA (MovieLens 20M)                         │
+    │     ratings.csv · movies.csv · tags.csv · links.csv · genome_*.csv      │
+    └────────────────────────────────────┬────────────────────────────────────┘
+                                         │ Explicit StructType + Audit Metadata
+                                         ▼
+    ┌─────────────────────────────────────────────────────────────────────────┐
+    │ 1. BRONZE LAYER (data/delta/bronze/)                                    │
+    │    Lưu nguyên trạng 6 bảng Delta (+ ingest_time, source_file, batch_id) │
+    └────────────────────────────────────┬────────────────────────────────────┘
+                                         │ Type Casting, Dedup, Regex, Genres
+                                         ▼
+    ┌─────────────────────────────────────────────────────────────────────────┐
+    │ 2. SILVER LAYER (data/delta/silver/)                                    │
+    │    ratings_clean · movies_clean (27.278 phim) · links_clean             │
+    └────────────────────────────────────┬────────────────────────────────────┘
+                                         │ Long-tail Filter + Feature Engineering
+                                         ▼
+    ┌─────────────────────────────────────────────────────────────────────────┐
+    │ 3. GOLD LAYER (data/delta/gold/)                                        │
+    │    gold_train_features_ml (19.964.833 ratings · 15.451 movies)          │
+    └────────────────────────────────────┬────────────────────────────────────┘
+                                         │ 80/20 Split → 3-Fold CV → ALSModel
+                                         ▼
+    ┌─────────────────────────────────────────────────────────────────────────┐
+    │ 4. SERVING & WEB APP (app/)                                             │
+    │    app/model/ + app/assets/*.json ──► Streamlit UI (app/app.py)         │
+    └─────────────────────────────────────────────────────────────────────────┘
 
 ---
 
-## 3. Cấu trúc thư mục dự án
+## 📂 3. Cấu trúc thư mục & Pipeline Notebooks
 
     movielens-cinematch/
     ├── notebooks/
-    │   ├── 01_bronze_ingestion.ipynb       # Nạp dữ liệu thô CSV vào bảng Delta tầng Bronze
-    │   ├── 02_silver_cleaning.ipynb        # Làm sạch, khử trùng lặp, chuẩn hóa tầng Silver
-    │   ├── 03_eda_analysis.ipynb           # Phân tích khám phá dữ liệu (EDA)
-    │   ├── 04_gold_features.ipynb          # Lọc nhiễu đuôi dài & tạo đặc trưng tầng Gold
-    │   └── 05_als_training_eval.ipynb      # Tinh chỉnh 3-fold CV, huấn luyện ALS & xuất tạo tác
+    │   ├── 01_bronze_ingestion.ipynb       # Nạp 6 tệp CSV thô vào bảng Delta tầng Bronze
+    │   ├── 02_silver_cleaning.ipynb        # Chuẩn hóa kiểu dữ liệu, khử trùng lặp, tách năm/thể loại
+    │   ├── 03_eda_analysis.ipynb           # Phân tích khám phá dữ liệu (EDA) & trực quan hóa
+    │   ├── 04_gold_features.ipynb          # Lọc nhiễu đuôi dài & tạo đặc trưng huấn luyện tầng Gold
+    │   └── 05_als_training_eval.ipynb      # Tinh chỉnh 3-fold CV, huấn luyện ALS & xuất tạo tác Serving
     ├── data/
     │   └── delta/
     │       ├── bronze/                     # Bảng Delta dữ liệu thô nguyên bản
     │       ├── silver/                     # Bảng Delta đã làm sạch & chuẩn hóa
     │       └── gold/                       # Kho đặc trưng huấn luyện (gold_train_features_ml)
     ├── app/
-    │   ├── app.py                          # Giao diện web gợi ý phim tương tác (Streamlit)
+    │   ├── app.py                          # Ứng dụng web gợi ý phim tương tác (Streamlit)
     │   ├── model/                          # Mô hình ALSModel tối ưu đã lưu
     │   └── assets/
     │       ├── model_info.json             # Thông số cấu hình & chỉ số đánh giá mô hình
@@ -74,34 +86,42 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
     ├── requirements.txt
     └── README.md
 
+| Giai đoạn | Notebook | Nhiệm vụ chính |
+| :--- | :--- | :--- |
+| **Ingestion** | `01_bronze_ingestion.ipynb` | Đọc dữ liệu thô với Explicit `StructType`, gắn siêu dữ liệu kiểm toán và ghi xuống định dạng Delta Lake. |
+| **Cleaning** | `02_silver_cleaning.ipynb` | Khử trùng lặp theo `(userId, movieId)`, trích xuất năm phát hành bằng Regex và tách mảng thể loại `genres`. |
+| **Analysis** | `03_eda_analysis.ipynb` | Phân tích phân phối điểm sao, quy luật đuôi dài (Long-tail) và xu hướng theo thể loại/thập kỷ. |
+| **Feature Eng.** | `04_gold_features.ipynb` | Lọc ngưỡng tối thiểu (`user >= 15`, `movie >= 10`), tổng hợp đặc trưng hành vi và xuất bảng `gold_train_features_ml`. |
+| **Modeling** | `05_als_training_eval.ipynb` | Chia `80/20`, chạy Grid Search 3-fold CV trên 8 tổ hợp tham số ALS, đánh giá Test và xuất tạo tác JSON/Model. |
+
 ---
 
-## 4. Môi trường thực nghiệm & Cài đặt
+## ⚙️ 4. Môi trường thực nghiệm & Cài đặt
 
-### Thông số môi trường
-* **Hệ điều hành & Phần cứng:** Windows 11 (64-bit), CPU đa nhân (12 luồng), RAM 16 GB
+### Cấu hình hệ thống
+* **Phần cứng & HĐH:** Windows 11 (64-bit), CPU đa nhân (12 luồng), RAM 16 GB
 * **Tài nguyên Spark:** Chế độ `local[*]`, `spark.driver.memory = 8g`
-* **Nền tảng phần mềm:** Python 3.13, Apache Spark (PySpark), Spark MLlib, Delta Lake, Java JDK 21, Streamlit
+* **Công nghệ cốt lõi:** Python 3.13, Apache Spark (PySpark), Spark MLlib, Delta Lake, Java JDK 21, Streamlit
 
-### Hướng dẫn cài đặt và chạy
+### Hướng dẫn chạy dự án
     # 1. Tạo và kích hoạt môi trường ảo
     python -m venv venv
     .\venv\Scripts\activate
 
-    # 2. Cài đặt các thư viện phụ thuộc
+    # 2. Cài đặt thư viện
     pip install -r requirements.txt
 
-    # 3. Chạy tuần tự các notebook trong thư mục notebooks/ (từ 01 đến 05) để khởi tạo Lakehouse & huấn luyện mô hình
+    # 3. Chạy tuần tự các notebook trong thư mục notebooks/ (từ 01 đến 05) để tạo Lakehouse & huấn luyện mô hình
 
-    # 4. Khởi chạy ứng dụng web Streamlit
+    # 4. Khởi chạy giao diện web Streamlit
     streamlit run app/app.py
 
 ---
 
-## 5. Kết quả thực nghiệm & Đánh giá mô hình ALS
+## 📊 5. Kết quả thực nghiệm & Đánh giá mô hình ALS
 
 ### Thiết lập huấn luyện
-* **Ràng buộc & Xử lý Cold-Start:** `nonnegative=True`, `coldStartStrategy="drop"`.
+* **Tham số cố định:** `nonnegative=True`, `coldStartStrategy="drop"`.
 * **Tinh chỉnh siêu tham số:** `ParamGridBuilder` + `CrossValidator` (`numFolds=3`, `parallelism=2`) trên **8 tổ hợp** (`rank ∈ {15, 20}`, `regParam ∈ {0.05, 0.10}`, `maxIter ∈ {10, 15}`) — tổng cộng **24 lượt huấn luyện CV** và **1 lượt refit** trên toàn bộ tập Train.
 
 ### Kết quả 3-Fold Cross-Validation (8 cấu hình)
