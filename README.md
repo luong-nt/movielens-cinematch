@@ -9,22 +9,49 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
 
 ---
 
+## 📦 Nguồn dữ liệu (Dataset)
+
+- **Bộ dữ liệu:** MovieLens 20M (`ml-20m`) — công bố bởi **GroupLens Research (University of Minnesota)**.
+- **Trang chủ & Liên kết tải dữ liệu:** https://grouplens.org/datasets/movielens/20m/
+- **Tệp nén trực tiếp:** `ml-20m.zip` (gồm `ratings.csv`, `movies.csv`, `tags.csv`, `links.csv`, `genome-scores.csv`, `genome-tags.csv`).
+- **Thư mục lưu trữ trong dự án:** `data/raw/` (giải nén toàn bộ 6 tệp `.csv` vào thư mục này trước khi chạy notebook `01_bronze_ingestion.ipynb`).
+
+---
+
+## ✨ Key Results
+
+| Metric | Value |
+| :--- | :--- |
+| Dataset size | 20,000,263 ratings (19,964,833 in Gold layer) |
+| Unique users | 138,493 |
+| Movies indexed | 27,278 catalog (15,451 in Gold layer) |
+| ALS RMSE | **0.7857** |
+| ALS MSE | **0.6173** |
+| ALS MAE | **0.6074** |
+| Baseline RMSE (global mean) | 1.0517 |
+| RMSE improvement vs baseline | **25.29%** |
+| Best rank | 20 |
+| Best regParam | 0.05 |
+| Best maxIter | 15 |
+| Users served | 30,000 |
+
+---
+
 ## 📌 1. Tổng quan & Quy mô dữ liệu (MovieLens 20M)
 
-* **Nguồn dữ liệu:** GroupLens Research (University of Minnesota) — bộ dữ liệu `ml-20m`.
-* **Dữ liệu nguyên bản (Raw / Bronze / Silver):**
-  * **20.000.263** lượt đánh giá (`ratings.csv`, thang điểm `0.5` – `5.0` sao)
-  * **138.493** người dùng duy nhất (mỗi người dùng có tối thiểu 20 lượt đánh giá)
-  * **27.278** bộ phim trong danh mục (`movies.csv`), gồm **26.744** phim có phát sinh lượt đánh giá và **534** phim chỉ có dữ liệu gắn thẻ
-  * **465.564** lượt gắn thẻ từ khóa (`tags.csv`) từ **7.801** người dùng trên **19.545** bộ phim
-  * **Độ thưa ma trận thô (Sparsity):** `99,46%` (mật độ lấp đầy `0,54%`)
-* **Dữ liệu huấn luyện tầng Gold (sau lọc nhiễu đuôi dài `user >= 15`, `movie >= 10`):**
-  * **19.964.833** lượt đánh giá (giữ lại `99,82%` dữ liệu gốc)
-  * **138.493** người dùng duy nhất (`100%`)
-  * **15.451** bộ phim tiêu biểu (loại bỏ `11.293` phim ít tương tác, nâng mật độ ma trận gấp **1,73 lần** lên `0,93%`, giảm độ thưa còn `99,07%`)
-* **Phân chia thực nghiệm (`80% / 20%`, `seed = 42`):**
-  * **Tập huấn luyện (Train):** `15.972.885` bản ghi
-  * **Tập kiểm thử (Test):** `3.991.948` bản ghi
+- **Dữ liệu nguyên bản (Raw / Bronze / Silver):**
+  - **20.000.263** lượt đánh giá (`ratings.csv`, thang điểm `0.5` – `5.0` sao)
+  - **138.493** người dùng duy nhất (mỗi người dùng có tối thiểu 20 lượt đánh giá)
+  - **27.278** bộ phim trong danh mục (`movies.csv`), gồm **26.744** phim có phát sinh lượt đánh giá và **534** phim chỉ có dữ liệu gắn thẻ
+  - **465.564** lượt gắn thẻ từ khóa (`tags.csv`) từ **7.801** người dùng trên **19.545** bộ phim
+  - **Độ thưa ma trận thô (Sparsity):** `99,46%` (mật độ lấp đầy `0,54%`)
+- **Dữ liệu huấn luyện tầng Gold (sau lọc nhiễu đuôi dài `user >= 15`, `movie >= 10`):**
+  - **19.964.833** lượt đánh giá (giữ lại `99,82%` dữ liệu gốc)
+  - **138.493** người dùng duy nhất (`100%`)
+  - **15.451** bộ phim tiêu biểu (loại bỏ `11.293` phim ít tương tác, nâng mật độ ma trận gấp **1,73 lần** lên `0,93%`, giảm độ thưa còn `99,07%`)
+- **Phân chia thực nghiệm (`80% / 20%`, `seed = 42`):**
+  - **Tập huấn luyện (Train):** `15.972.885` bản ghi
+  - **Tập kiểm thử (Test):** `3.991.948` bản ghi
 
 ---
 
@@ -71,6 +98,7 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
     │   ├── 04_gold_features.ipynb          # Lọc nhiễu đuôi dài & tạo đặc trưng huấn luyện tầng Gold
     │   └── 05_als_training_eval.ipynb      # Tinh chỉnh 3-fold CV, huấn luyện ALS & xuất tạo tác Serving
     ├── data/
+    │   ├── raw/                            # Chứa 6 tệp CSV giải nén từ ml-20m.zip
     │   └── delta/
     │       ├── bronze/                     # Bảng Delta dữ liệu thô nguyên bản
     │       ├── silver/                     # Bảng Delta đã làm sạch & chuẩn hóa
@@ -99,9 +127,9 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
 ## ⚙️ 4. Môi trường thực nghiệm & Cài đặt
 
 ### Cấu hình hệ thống
-* **Phần cứng & HĐH:** Windows 11 (64-bit), CPU đa nhân (12 luồng), RAM 16 GB
-* **Tài nguyên Spark:** Chế độ `local[*]`, `spark.driver.memory = 8g`
-* **Công nghệ cốt lõi:** Python 3.13, Apache Spark (PySpark), Spark MLlib, Delta Lake, Java JDK 21, Streamlit
+- **Phần cứng & HĐH:** Windows 11 (64-bit), CPU đa nhân (12 luồng), RAM 16 GB
+- **Tài nguyên Spark:** Chế độ `local[*]`, `spark.driver.memory = 8g`
+- **Công nghệ cốt lõi:** Python 3.13, Apache Spark (PySpark), Spark MLlib, Delta Lake, Java JDK 21, Streamlit
 
 ### Hướng dẫn chạy dự án
     # 1. Tạo và kích hoạt môi trường ảo
@@ -111,7 +139,8 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
     # 2. Cài đặt thư viện
     pip install -r requirements.txt
 
-    # 3. Chạy tuần tự các notebook trong thư mục notebooks/ (từ 01 đến 05) để tạo Lakehouse & huấn luyện mô hình
+    # 3. Tải dữ liệu ml-20m.zip tại https://grouplens.org/datasets/movielens/20m/ và giải nén vào data/raw/
+    #    Sau đó chạy tuần tự các notebook trong thư mục notebooks/ (từ 01 đến 05) để tạo Lakehouse & huấn luyện mô hình
 
     # 4. Khởi chạy giao diện web Streamlit
     streamlit run app/app.py
@@ -121,8 +150,8 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
 ## 📊 5. Kết quả thực nghiệm & Đánh giá mô hình ALS
 
 ### Thiết lập huấn luyện
-* **Tham số cố định:** `nonnegative=True`, `coldStartStrategy="drop"`.
-* **Tinh chỉnh siêu tham số:** `ParamGridBuilder` + `CrossValidator` (`numFolds=3`, `parallelism=2`) trên **8 tổ hợp** (`rank ∈ {15, 20}`, `regParam ∈ {0.05, 0.10}`, `maxIter ∈ {10, 15}`) — tổng cộng **24 lượt huấn luyện CV** và **1 lượt refit** trên toàn bộ tập Train.
+- **Tham số cố định:** `nonnegative=True`, `coldStartStrategy="drop"`.
+- **Tinh chỉnh siêu tham số:** `ParamGridBuilder` + `CrossValidator` (`numFolds=3`, `parallelism=2`) trên **8 tổ hợp** (`rank ∈ {15, 20}`, `regParam ∈ {0.05, 0.10}`, `maxIter ∈ {10, 15}`) — tổng cộng **24 lượt huấn luyện CV** và **1 lượt refit** trên toàn bộ tập Train.
 
 ### Kết quả 3-Fold Cross-Validation (8 cấu hình)
 
