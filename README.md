@@ -39,6 +39,7 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
 
 ## 📌 1. Tổng quan & Quy mô dữ liệu (MovieLens 20M)
 
+- **Nguồn dữ liệu:** GroupLens Research (University of Minnesota) — bộ dữ liệu `ml-20m` ([Tải trực tiếp tại GroupLens](https://grouplens.org/datasets/movielens/20m/)).
 - **Dữ liệu nguyên bản (Raw / Bronze / Silver):**
   - **20.000.263** lượt đánh giá (`ratings.csv`, thang điểm `0.5` – `5.0` sao)
   - **138.493** người dùng duy nhất (mỗi người dùng có tối thiểu 20 lượt đánh giá)
@@ -98,7 +99,6 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
     │   ├── 04_gold_features.ipynb          # Lọc nhiễu đuôi dài & tạo đặc trưng huấn luyện tầng Gold
     │   └── 05_als_training_eval.ipynb      # Tinh chỉnh 3-fold CV, huấn luyện ALS & xuất tạo tác Serving
     ├── data/
-    │   ├── raw/                            # Chứa 6 tệp CSV giải nén từ ml-20m.zip
     │   └── delta/
     │       ├── bronze/                     # Bảng Delta dữ liệu thô nguyên bản
     │       ├── silver/                     # Bảng Delta đã làm sạch & chuẩn hóa
@@ -139,7 +139,7 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
     # 2. Cài đặt thư viện
     pip install -r requirements.txt
 
-    # 3. Tải dữ liệu ml-20m.zip tại https://grouplens.org/datasets/movielens/20m/ và giải nén vào data/raw/
+    # 3. Tải dữ liệu MovieLens 20M tại https://grouplens.org/datasets/movielens/20m/ và giải nén vào thư mục data/raw/
     #    Sau đó chạy tuần tự các notebook trong thư mục notebooks/ (từ 01 đến 05) để tạo Lakehouse & huấn luyện mô hình
 
     # 4. Khởi chạy giao diện web Streamlit
@@ -172,3 +172,4 @@ Hệ thống gợi ý phim cá nhân hóa quy mô lớn trên tập dữ liệu 
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Baseline (Global Mean)** | Điểm trung bình toàn cục | 1.0517 | 1.1061 | 0.8408 | — | — |
 | **ALS tối ưu (Cấu hình 06)** | `rank=20, regParam=0.05, maxIter=15` | **0.7857** | **0.6173** | **0.6074** | **-25,29% (25,3%)** | **204,57 giây (~3,4 phút)** |
+```[cite: 5]
