@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import urllib.request
@@ -210,7 +211,7 @@ st.markdown("""
 ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
 TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "8265bd1679663a7ea12ac168da84d2e8")
 
-# Hàm lấy giá trị linh hoạt bất kể JSON đặt tên key là gì
+
 def get_first_val(d, keys, default=None):
     if not isinstance(d, dict):
         return default
@@ -219,44 +220,6 @@ def get_first_val(d, keys, default=None):
             return d[k]
     return default
 
-@st.cache_data
-def load_assets():
-    with open(os.path.join(ASSETS_DIR, "model_info.json"), "r", encoding="utf-8") as f:
-        model_info = json.load(f)
-    with open(os.path.join(ASSETS_DIR, "movie_metadata.json"), "r", encoding="utf-8") as f:
-        movie_meta = json.load(f)
-    with open(os.path.join(ASSETS_DIR, "serving_recs.json"), "r", encoding="utf-8") as f:
-        serving_recs = json.load(f)
-
-    history_path = os.path.join(ASSETS_DIR, "user_history.json")
-    user_history = {}
-    if os.path.exists(history_path):
-        with open(history_path, "r", encoding="utf-8") as f:
-            user_history = json.load(f)
-
-    return model_info, movie_meta, serving_recs, user_history
-
-model_info, movie_meta, serving_recs, user_history = load_assets()
-
-@st.cache_data(show_spinner=False, ttl=86400)
-def fetch_tmdb_poster(tmdb_id):
-    try:
-        tid = int(float(tmdb_id))
-        if tid <= 0:
-            return None
-    except Exception:
-        return None
-    url = f"https://api.themoviedb.org/3/movie/{tid}?api_key={TMDB_API_KEY}"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=2.5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            poster_path = data.get("poster_path")
-            if poster_path:
-                return f"https://image.tmdb.org/t/p/w500{poster_path}"
-    except Exception:
-        return None
-    return None
 
 def parse_genres(raw_g):
     if isinstance(raw_g, list):
@@ -265,19 +228,22 @@ def parse_genres(raw_g):
         return [g.strip() for g in raw_g.split("|") if g.strip() and g != "(no genres listed)"]
     return []
 
-def extract_movie_fields(mid_str, rec_obj=None):
+
+def extract_movie_fields(mid_str, movie_meta, rec_obj=None):
     meta = movie_meta.get(str(mid_str), {})
     rec = rec_obj or {}
 
-    title = get_first_val(rec, ["title_clean", "title", "movie_title", "name"]) or \
-            get_first_val(meta, ["title_clean", "title", "movie_title", "name"]) or \
-            f"Movie #{mid_str}"
-
-    year = get_first_val(rec, ["release_year", "year"]) or \
-           get_first_val(meta, ["release_year", "year"])
-
-    raw_genres = get_first_val(rec, ["genres_array", "genres"]) or \
-                 get_first_val(meta, ["genres_array", "genres"]) or []
+    title = (
+        get_first_val(rec, ["title_clean", "title", "movie_title", "name"])
+        or get_first_val(meta, ["title_clean", "title", "movie_title", "name"])
+        or f"Movie #{mid_str}"
+    )
+    year = get_first_val(rec, ["release_year", "year"]) or get_first_val(meta, ["release_year", "year"])
+    raw_genres = (
+        get_first_val(rec, ["genres_array", "genres"])
+        or get_first_val(meta, ["genres_array", "genres"])
+        or []
+    )
     genres = parse_genres(raw_genres)
 
     pred_score = get_first_val(rec, ["predicted_rating", "pred_rating", "prediction", "score", "rating"], 0.0)
@@ -292,14 +258,80 @@ def extract_movie_fields(mid_str, rec_obj=None):
         "pred_score": float(pred_score),
         "avg_rating": float(avg_rating),
         "vote_count": int(vote_count),
-        "tmdb_id": tmdb_id
+        "tmdb_id": tmdb_id,
     }
 
-def render_movie_card(title, year, genres, primary_badge_text, primary_badge_class, avg_rating, tmdb_id=None, load_poster=True):
+
+# Dùng cache_resource để giữ dict trong RAM qua tham chiếu (không nhân bản bộ nhớ)
+@st.cache_resource(show_spinner="Loading CineMatch data...")
+def load_assets():
+    with open(os.path.join(ASSETS_DIR, "model_info.json"), "r", encoding="utf-8") as f:
+        model_info = json.load(f)
+    with open(os.path.join(ASSETS_DIR, "movie_metadata.json"), "r", encoding="utf-8") as f:
+        movie_meta = json.load(f)
+    with open(os.path.join(ASSETS_DIR, "serving_recs.json"), "r", encoding="utf-8") as f:
+        serving_recs = json.load(f)
+
+    history_path = os.path.join(ASSETS_DIR, "user_history.json")
+    user_history = {}
+    if os.path.exists(history_path):
+        with open(history_path, "r", encoding="utf-8") as f:
+            user_history = json.load(f)
+
+    all_genres_set = set()
+    prebuilt_catalog = []
+    for mid, info in movie_meta.items():
+        genres = parse_genres(get_first_val(info, ["genres_array", "genres"], []))
+        all_genres_set.update(genres)
+
+        extracted = extract_movie_fields(mid, movie_meta)
+        if extracted["vote_count"] >= 50:
+            extracted["movieId"] = int(mid)
+            yr = extracted["year"]
+            extracted["year_num"] = int(yr) if yr and str(yr).isdigit() else 0
+            prebuilt_catalog.append(extracted)
+
+    return model_info, movie_meta, serving_recs, user_history, sorted(all_genres_set), prebuilt_catalog
+
+
+model_info, movie_meta, serving_recs, user_history, ALL_GENRES, PREBUILT_CATALOG = load_assets()
+
+
+def _fetch_single_poster(tmdb_id):
+    try:
+        tid = int(float(tmdb_id))
+        if tid <= 0:
+            return tmdb_id, None
+    except Exception:
+        return tmdb_id, None
+
+    url = f"https://api.themoviedb.org/3/movie/{tid}?api_key={TMDB_API_KEY}"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            poster_path = data.get("poster_path")
+            if poster_path:
+                return tmdb_id, f"https://image.tmdb.org/t/p/w500{poster_path}"
+    except Exception:
+        pass
+    return tmdb_id, None
+
+
+@st.cache_data(show_spinner=False, ttl=86400)
+def fetch_posters_batch(tmdb_ids_tuple):
+    unique_ids = [tid for tid in dict.fromkeys(tmdb_ids_tuple) if tid is not None]
+    if not unique_ids:
+        return {}
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = executor.map(_fetch_single_poster, unique_ids)
+    return dict(results)
+
+
+def render_movie_card(title, year, genres, primary_badge_text, primary_badge_class, avg_rating, poster_url=None):
     sub_genres = " / ".join(genres[:3]) if genres else "General"
     year_str = str(int(year)) if year and str(year).isdigit() else (str(year) if year else "N/A")
 
-    poster_url = fetch_tmdb_poster(tmdb_id) if load_poster else None
     if poster_url:
         poster_html = f'<img src="{poster_url}" alt="{title}" loading="lazy">'
     else:
@@ -322,10 +354,6 @@ def render_movie_card(title, year, genres, primary_badge_text, primary_badge_cla
     </div>
     """, unsafe_allow_html=True)
 
-ALL_GENRES = sorted(list({
-    g for info in movie_meta.values()
-    for g in parse_genres(get_first_val(info, ["genres_array", "genres"], []))
-}))
 
 # ==============================================================================
 # HEADER CINEMATCH
@@ -372,22 +400,24 @@ with tab_recs:
     raw_recs = serving_recs.get(user_key, [])
 
     if not raw_recs:
-        st.warning(f"User ID {user_key} chưa có trong danh sách phục vụ sẵn (hiện hỗ trợ 30.000 người dùng đầu tiên). Hãy thử ID từ 1 đến 30000, ví dụ: 471.")
+        st.warning(f"User ID {user_key} chưa có trong danh sách phục vụ sẵn. Hãy thử ID khác, ví dụ: 471.")
     else:
         filtered_cards = []
         for rec in raw_recs:
             mid_val = get_first_val(rec, ["movieId", "movie_id", "id"])
-            info = extract_movie_fields(mid_val, rec)
+            info = extract_movie_fields(mid_val, movie_meta, rec)
             if selected_rec_genres and not any(g in info["genres"] for g in selected_rec_genres):
                 continue
             filtered_cards.append(info)
 
-        st.markdown(f'<div class="status-bar">Top {len(filtered_cards)} picks for User {user_key}</div>', unsafe_allow_html=True)
+        display_recs = filtered_cards[:20]
+        poster_map = fetch_posters_batch(tuple(c["tmdb_id"] for c in display_recs))
+        st.markdown(f'<div class="status-bar">Top {len(display_recs)} picks for User {user_key}</div>', unsafe_allow_html=True)
 
         cols_per_row = 5
-        for i in range(0, len(filtered_cards), cols_per_row):
+        for i in range(0, len(display_recs), cols_per_row):
             cols = st.columns(cols_per_row)
-            for j, info in enumerate(filtered_cards[i:i + cols_per_row]):
+            for j, info in enumerate(display_recs[i:i + cols_per_row]):
                 with cols[j]:
                     render_movie_card(
                         title=info["title"],
@@ -396,8 +426,7 @@ with tab_recs:
                         primary_badge_text=f"{info['pred_score']:.2f} predicted",
                         primary_badge_class="badge-pred",
                         avg_rating=info["avg_rating"],
-                        tmdb_id=info["tmdb_id"],
-                        load_poster=True
+                        poster_url=poster_map.get(info["tmdb_id"])
                     )
 
 # ------------------------------------------------------------------------------
@@ -412,18 +441,12 @@ with tab_browse:
     with b3:
         sort_option = st.selectbox("SORT BY", options=["Highest Rated", "Most Popular", "Newest"])
 
-    catalog = []
-    for mid in movie_meta.keys():
-        info = extract_movie_fields(mid)
-        if info["vote_count"] < 50:
-            continue
-        if search_kw.strip() and search_kw.strip().lower() not in info["title"].lower():
-            continue
-        if browse_genres and not any(g in info["genres"] for g in browse_genres):
-            continue
-        info["movieId"] = int(mid)
-        info["year_num"] = int(info["year"]) if info["year"] and str(info["year"]).isdigit() else 0
-        catalog.append(info)
+    kw_lower = search_kw.strip().lower()
+    catalog = [
+        m for m in PREBUILT_CATALOG
+        if (not kw_lower or kw_lower in m["title"].lower())
+        and (not browse_genres or any(g in m["genres"] for g in browse_genres))
+    ]
 
     if sort_option == "Highest Rated":
         catalog.sort(key=lambda x: (x["avg_rating"], x["vote_count"]), reverse=True)
@@ -433,6 +456,7 @@ with tab_browse:
         catalog.sort(key=lambda x: (x["year_num"], x["vote_count"]), reverse=True)
 
     display_catalog = catalog[:20]
+    poster_map_browse = fetch_posters_batch(tuple(m["tmdb_id"] for m in display_catalog))
     st.markdown(f'<div class="status-bar">Showing top {len(display_catalog)} of {len(catalog):,} movies in catalog</div>', unsafe_allow_html=True)
 
     cols_per_row = 5
@@ -447,8 +471,7 @@ with tab_browse:
                     primary_badge_text=f"{m['vote_count']:,} votes",
                     primary_badge_class="badge-avg",
                     avg_rating=m["avg_rating"],
-                    tmdb_id=m["tmdb_id"],
-                    load_poster=True
+                    poster_url=poster_map_browse.get(m["tmdb_id"])
                 )
 
 # ------------------------------------------------------------------------------
@@ -479,24 +502,33 @@ with tab_history:
         st.warning(f"Chưa có dữ liệu lịch sử đánh giá cho User ID {h_key}.")
     else:
         filtered_hist = [x for x in hist_items if float(x.get("rating", 0)) >= min_star_filter]
-        st.markdown(f'<div class="status-bar">User {h_key} rated {len(filtered_hist)} movies (>= {min_star_filter:.1f} stars)</div>', unsafe_allow_html=True)
+        filtered_hist.sort(key=lambda x: float(x.get("rating", 0)), reverse=True)
+        display_hist = filtered_hist[:20]
+
+        hist_cards = []
+        for item in display_hist:
+            mid_val = get_first_val(item, ["movieId", "movie_id"])
+            info = extract_movie_fields(mid_val, movie_meta, item)
+            info["u_rating"] = float(item.get("rating", 0.0))
+            hist_cards.append(info)
+
+        poster_map_hist = fetch_posters_batch(tuple(c["tmdb_id"] for c in hist_cards))
+        st.markdown(
+            f'<div class="status-bar">Showing top {len(hist_cards)} of {len(filtered_hist)} movies rated by User {h_key} (>= {min_star_filter:.1f} stars)</div>',
+            unsafe_allow_html=True
+        )
 
         cols_per_row = 5
-        for i in range(0, len(filtered_hist), cols_per_row):
+        for i in range(0, len(hist_cards), cols_per_row):
             cols = st.columns(cols_per_row)
-            for j, item in enumerate(filtered_hist[i:i + cols_per_row]):
-                mid_val = get_first_val(item, ["movieId", "movie_id"])
-                info = extract_movie_fields(mid_val, item)
-                u_rating = float(item.get("rating", 0.0))
-
+            for j, info in enumerate(hist_cards[i:i + cols_per_row]):
                 with cols[j]:
                     render_movie_card(
                         title=info["title"],
                         year=info["year"],
                         genres=info["genres"],
-                        primary_badge_text=f"{u_rating:.1f} ★ rated",
+                        primary_badge_text=f"{info['u_rating']:.1f} ★ rated",
                         primary_badge_class="badge-rated",
                         avg_rating=info["avg_rating"],
-                        tmdb_id=info["tmdb_id"],
-                        load_poster=True
+                        poster_url=poster_map_hist.get(info["tmdb_id"])
                     )
